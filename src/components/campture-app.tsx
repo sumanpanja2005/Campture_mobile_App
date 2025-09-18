@@ -22,6 +22,7 @@ import { Logo } from "@/components/logo";
 import { PreviewModal } from "@/components/preview-modal";
 import { SettingsPanel, CaptureButtonColor } from "@/components/settings-panel";
 import { AudioVisualizer } from "@/components/audio-visualizer";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 
 type Mode = "photo" | "video" | "audio";
 type Media = {
@@ -33,12 +34,12 @@ type Media = {
 export function CamptureApp() {
   const [mode, setMode] = useState<Mode>("photo");
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
   const [facingMode, setFacingMode] = useState<"user" | "environment">(
     "environment"
   );
   const [isRecording, setIsRecording] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [permissionError, setPermissionError] = useState<string | null>(null);
   const [capturedMedia, setCapturedMedia] = useState<Media | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -57,7 +58,7 @@ export function CamptureApp() {
 
   const getMedia = useCallback(async () => {
     setIsLoading(true);
-    setPermissionError(null);
+    setHasCameraPermission(null);
     if (stream) {
       stream.getTracks().forEach((track) => track.stop());
     }
@@ -77,19 +78,23 @@ export function CamptureApp() {
             };
       const newStream = await navigator.mediaDevices.getUserMedia(constraints);
       setStream(newStream);
+      setHasCameraPermission(true);
       if (videoRef.current && mode !== "audio") {
         videoRef.current.srcObject = newStream;
       }
     } catch (err) {
       console.error("Error accessing media devices.", err);
-      setPermissionError(
-        "Permission denied. Please allow camera and microphone access in your browser settings."
-      );
+      toast({
+        variant: 'destructive',
+        title: 'Camera Access Denied',
+        description: 'Please enable camera permissions in your browser settings to use this app.',
+      });
+      setHasCameraPermission(false);
       setStream(null);
     } finally {
       setIsLoading(false);
     }
-  }, [mode, facingMode, resolution, stream]);
+  }, [mode, facingMode, resolution, stream, toast]);
 
   useEffect(() => {
     getMedia();
@@ -122,7 +127,12 @@ export function CamptureApp() {
       canvas.height = video.videoHeight;
       const context = canvas.getContext("2d");
       if (context) {
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        if (facingMode === 'user') {
+          context.scale(-1, 1);
+          context.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+        } else {
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        }
         canvas.toBlob((blob) => {
             if(blob) {
                 const url = URL.createObjectURL(blob);
@@ -204,13 +214,7 @@ export function CamptureApp() {
         <div className="flex-1 bg-muted/50 relative flex items-center justify-center overflow-hidden">
           {isLoading ? (
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          ) : permissionError ? (
-            <div className="text-center p-4 text-destructive space-y-2">
-              <AlertTriangle className="h-12 w-12 mx-auto" />
-              <p className="font-semibold">Access Denied</p>
-              <p className="text-sm">{permissionError}</p>
-            </div>
-          ) : (mode === "audio" ? (
+          ) : mode === "audio" ? (
               <AudioVisualizer stream={stream} />
           ) : (
             <>
@@ -224,12 +228,23 @@ export function CamptureApp() {
                         facingMode === "user" ? "scale-x-[-1]" : ""
                     )}
                 />
+                 {hasCameraPermission === false && (
+                  <div className="absolute inset-0 flex items-center justify-center p-4 bg-background/80">
+                    <Alert variant="destructive" className="max-w-sm">
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>Camera Access Denied</AlertTitle>
+                      <AlertDescription>
+                        Please enable camera permissions in your browser settings to use this app.
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                )}
                 <div className={cn(
                     "absolute inset-0 bg-white transition-opacity duration-150 pointer-events-none",
                     isShuttering ? "opacity-70" : "opacity-0"
                 )} />
             </>
-          ))}
+          )}
           {isRecording && <div className="absolute top-4 right-4 flex items-center gap-2 bg-destructive/80 text-destructive-foreground px-3 py-1 rounded-full text-sm font-medium">
             <Circle fill="currentColor" className="w-2 h-2" />
             REC
@@ -252,7 +267,7 @@ export function CamptureApp() {
 
             <button
               onClick={handleCaptureControl}
-              disabled={isLoading || !!permissionError}
+              disabled={isLoading || hasCameraPermission === false}
               aria-label={isRecording ? "Stop recording" : "Start capture"}
               className={cn(
                 'w-20 h-20 rounded-full flex items-center justify-center transition-all duration-300 ease-in-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background',
@@ -273,7 +288,7 @@ export function CamptureApp() {
               size="icon"
               className="w-14 h-14 rounded-full"
               onClick={switchCamera}
-              disabled={mode === "audio" || isRecording}
+              disabled={mode === "audio" || isRecording || hasCameraPermission === false}
               aria-label="Switch camera"
             >
               <FlipHorizontal className="h-6 w-6" />
