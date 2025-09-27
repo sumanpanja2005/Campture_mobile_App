@@ -94,7 +94,7 @@ export function CamptureApp() {
     } finally {
       setIsLoading(false);
     }
-  }, [mode, facingMode, resolution, stream, toast]);
+  }, [mode, facingMode, resolution, toast]);
 
   useEffect(() => {
     getMedia();
@@ -127,12 +127,16 @@ export function CamptureApp() {
       canvas.height = video.videoHeight;
       const context = canvas.getContext("2d");
       if (context) {
+        // Flip the image horizontally if it's from the user-facing camera.
         if (facingMode === 'user') {
+          context.save();
           context.scale(-1, 1);
           context.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+          context.restore();
         } else {
           context.drawImage(video, 0, 0, canvas.width, canvas.height);
         }
+        
         canvas.toBlob((blob) => {
             if(blob) {
                 const url = URL.createObjectURL(blob);
